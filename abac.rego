@@ -57,7 +57,7 @@ get_user_groups(user_id) := [group_id |
 # Get roles assigned to groups
 get_group_roles(group_ids) := [role_id |
 	some i
-	group_role := data.group_roles[i]
+	group_role := data.role_groups[i]
 	group_role.group_id in group_ids
 	role_id := group_role.role_id
 ]
@@ -184,11 +184,15 @@ get_object_attribute_value(object, field_id) := value if {
 	value := object[attribute_name]
 }
 
-# Get attribute name by ID
-get_attribute_name_by_id(field_id) := attribute_name if {
+# Get attribute name by entity_attribute_id
+get_attribute_name_by_id(entity_attribute_id) := attribute_name if {
 	some i
-	attribute := data.attributes[i]
-	attribute.id == field_id
+	entity_attribute := data.entity_attributes[i]
+	entity_attribute.id == entity_attribute_id
+	
+	some j
+	attribute := data.attributes[j]
+	attribute.id == entity_attribute.attribute_id
 	attribute_name := attribute.name
 }
 
@@ -242,4 +246,32 @@ debug_user_roles := get_user_direct_roles(input.subject.id) if {
 debug_user_groups := get_user_groups(input.subject.id) if {
 	input.subject.id
 }
-
+# Debug function to list all resource IDs for which user has action allowed
+debug_allowed_resources := resource_ids if {
+    # Get all roles for the user (direct roles + group roles)
+    user_roles := get_user_all_roles(input.subject.id)
+    
+    # Get all resource IDs that any of these roles can access
+    resource_ids := [resource.id |
+        some i
+        role_id := user_roles[i]
+        
+        # Get all policies for this role
+        some j
+        role_policy := data.role_policies[j]
+        role_policy.role_id == role_id
+        
+        # Get the policy details
+        policy := get_policy_by_id(role_policy.policy_id)
+        
+        # Check if policy allows the requested action
+        actions := json.unmarshal(policy.actions)
+        input.action in actions
+        
+        # Get the resource for this policy
+        resource := get_resource_by_id(policy.resource_id)
+        
+        # Check if resource applies to the requested entity
+        resource.entity_id == get_entity_id_by_name(input.entity)
+    ]
+}
