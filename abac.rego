@@ -57,7 +57,7 @@ get_user_groups(user_id) := [group_id |
 # Get roles assigned to groups
 get_group_roles(group_ids) := [role_id |
 	some i
-	group_role := data.group_roles[i]
+	group_role := data.role_groups[i]
 	group_role.group_id in group_ids
 	role_id := group_role.role_id
 ]
