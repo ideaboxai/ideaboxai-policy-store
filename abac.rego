@@ -275,3 +275,9 @@ debug_allowed_resources := resource_ids if {
         resource.entity_id == get_entity_id_by_name(input.entity)
     ]
 }
+
+user_role_names := [role.name |
+	some i
+	role := data.roles[i]
+	role.id in get_user_all_roles(input.subject.id)
+]
