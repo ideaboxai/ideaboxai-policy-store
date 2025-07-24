@@ -164,15 +164,36 @@ evaluate_condition_rule(rule, object) if {
 
 # Evaluate a single field condition (non-recursive)
 evaluate_single_field_condition(condition, object) if {
-	condition.name
+	condition.field
 	condition.value
 	condition.operator
 	
-	# Get the attribute value directly from object attributes using the name
-	attribute_value := object.attributes[condition.name]
+	# Get the attribute value from the object
+	attribute_value := get_object_attribute_value(object, condition.field)
 	
 	# Apply the operator
 	evaluate_operator(condition.operator, attribute_value, condition.value)
+}
+
+# Get attribute value from object by field ID
+get_object_attribute_value(object, field_id) := value if {
+	# Map field ID to attribute name
+	attribute_name := get_attribute_name_by_id(field_id)
+	
+	# Get value from object
+	value := object[attribute_name]
+}
+
+# Get attribute name by entity_attribute_id
+get_attribute_name_by_id(entity_attribute_id) := attribute_name if {
+	some i
+	entity_attribute := data.entity_attributes[i]
+	entity_attribute.id == entity_attribute_id
+	
+	some j
+	attribute := data.attributes[j]
+	attribute.id == entity_attribute.attribute_id
+	attribute_name := attribute.name
 }
 
 # Evaluate operators
@@ -192,20 +213,28 @@ evaluate_operator("NotContains", actual_value, expected_value) if {
 	not contains(actual_value, expected_value)
 }
 
-evaluate_operator("Some", actual_value, expected_value) if {
-	# Check if any element in actual_value array matches any element in expected_value array
-	some i
-	actual_element := actual_value[i]
-	some j
-	expected_element := expected_value[j]
-	actual_element == expected_element
+evaluate_operator("StartsWith", actual_value, expected_value) if {
+	startswith(actual_value, expected_value)
 }
 
-evaluate_operator("All", actual_value, expected_value) if {
-	# Check if all elements in expected_value array are present in actual_value array
-	every expected_element in expected_value {
-		expected_element in actual_value
-	}
+evaluate_operator("EndsWith", actual_value, expected_value) if {
+	endswith(actual_value, expected_value)
+}
+
+evaluate_operator("GreaterThan", actual_value, expected_value) if {
+	actual_value > expected_value
+}
+
+evaluate_operator("LessThan", actual_value, expected_value) if {
+	actual_value < expected_value
+}
+
+evaluate_operator("GreaterThanOrEqual", actual_value, expected_value) if {
+	actual_value >= expected_value
+}
+
+evaluate_operator("LessThanOrEqual", actual_value, expected_value) if {
+	actual_value <= expected_value
 }
 
 
@@ -217,8 +246,6 @@ debug_user_roles := get_user_direct_roles(input.subject.id) if {
 debug_user_groups := get_user_groups(input.subject.id) if {
 	input.subject.id
 }
-
-
 # Debug function to list all resource IDs for which user has action allowed
 debug_allowed_resources := resource_ids if {
     # Get all roles for the user (direct roles + group roles)
