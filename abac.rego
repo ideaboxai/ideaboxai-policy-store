@@ -102,8 +102,15 @@ evaluate_condition_rule(rule, object) if {
 }
 
 evaluate_single_field_condition(condition, object) if {
+	condition.operator != "Own"
 	attribute_name := attribute_names_by_id[condition.field]
 	evaluate_operator(condition.operator, object[attribute_name], condition.value)
+}
+
+evaluate_single_field_condition(condition, object) if {
+	condition.operator == "Own"
+	attribute_name := attribute_names_by_id[condition.field]
+	object[attribute_name] == input.subject.id
 }
 
 # ── Operators ────────────────────────────────────────────────────────────────
