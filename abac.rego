@@ -4,131 +4,74 @@ import rego.v1
 
 default allow = false
 
-allow if {
-    user_has_permission
+
+policies_by_id[id] := policy if {
+	some policy in data.policies
+	id := policy.id
 }
 
-user_has_permission if {
-    # Get all roles for the user (direct roles + group roles)
-    user_roles := get_user_all_roles(input.subject.id)
-
-    # Check if any of these roles have policies that allow the action
-    has_permission_for_roles(user_roles, input.action, input.entity)
+resources_by_id[id] := resource if {
+	some resource in data.resources
+	id := resource.id
 }
 
-# Check if any of the user's roles have permission for the action
-has_permission_for_roles(user_roles, action, entity) if {
-    some i
-    role_id := user_roles[i]
-    role_has_policy(role_id, action, entity)
+entities_by_name[name] := entity if {
+	some entity in data.entities
+	name := entity.name
 }
 
-# Get all roles for a user (direct roles + group roles)
-get_user_all_roles(user_id) := all_roles if {
-	# Get direct user roles
-	direct_roles := get_user_direct_roles(user_id)
-
-	# Get user's groups
-	user_groups := get_user_groups(user_id)
-
-	# Get roles from user's groups
-	group_roles := get_group_roles(user_groups)
-
-	# Combine all roles
-	all_roles := array.concat(direct_roles, group_roles)
+attribute_names_by_id[entity_attribute_id] := attribute.name if {
+	some entity_attribute in data.entity_attributes
+	entity_attribute_id := entity_attribute.id
+	some attribute in data.attributes
+	attribute.id == entity_attribute.attribute_id
 }
 
-# Get direct roles assigned to a user
-get_user_direct_roles(user_id) := [role_id |
-	some i
-	user_role := data.user_roles[i]
+# ── Role resolution ──────────────────────────────────────────────────────────
+
+get_user_direct_roles(user_id) := {user_role.role_id |
+	some user_role in data.user_roles
 	user_role.user_id == user_id
-	role_id := user_role.role_id
-]
+}
 
-# Get groups that a user belongs to
-get_user_groups(user_id) := [group_id |
-	some i
-	user_group := data.user_groups[i]
+get_user_groups(user_id) := {user_group.group_id |
+	some user_group in data.user_groups
 	user_group.user_id == user_id
-	group_id := user_group.group_id
-]
+}
 
-# Get roles assigned to groups
-get_group_roles(group_ids) := [role_id |
-	some i
-	group_role := data.role_groups[i]
+get_group_roles(group_ids) := {group_role.role_id |
+	some group_role in data.role_groups
 	group_role.group_id in group_ids
-	role_id := group_role.role_id
-]
+}
 
-# Check if a role has a policy that allows the action on the entity
+get_user_all_roles(user_id) := get_user_direct_roles(user_id) | get_group_roles(get_user_groups(user_id))
+
+# ── Permission check ─────────────────────────────────────────────────────────
+
+allow if {
+	some role_id in get_user_all_roles(input.subject.id)
+	role_has_policy(role_id, input.action, input.entity)
+}
+
 role_has_policy(role_id, action, entity) if {
-    some i
-    role_policy := data.role_policies[i]
-    role_policy.role_id == role_id
-    policy := get_policy_by_id(role_policy.policy_id)
-    policy_allows_action(policy, action, entity)
+	some role_policy in data.role_policies
+	role_policy.role_id == role_id
+	policy := policies_by_id[role_policy.policy_id]
+	action in json.unmarshal(policy.actions)
+	resource := resources_by_id[policy.resource_id]
+	resource.entity_id == entities_by_name[entity].id
+	evaluate_condition(json.unmarshal(resource.condition), input.object)
 }
 
-# Get policy by ID
-get_policy_by_id(policy_id) := policy if {
-	some i
-	policy := data.policies[i]
-	policy.id == policy_id
-}
+# ── Condition evaluation ─────────────────────────────────────────────────────
 
-# Check if policy allows the action on the entity
-policy_allows_action(policy, action, entity) if {
-	# Parse the actions from the policy (assuming it's a JSON string)
-	actions := json.unmarshal(policy.actions)
-
-	# Check if the requested action is in the allowed actions
-	action in actions
-
-	# Check if the policy applies to the requested entity
-	resource := get_resource_by_id(policy.resource_id)
-	resource.entity_id == get_entity_id_by_name(entity)
-	
-	# Check attribute-level filtering conditions
-	evaluate_resource_conditions(resource, input.object)
-}
-
-# Get resource by ID
-get_resource_by_id(resource_id) := resource if {
-	some i
-	resource := data.resources[i]
-	resource.id == resource_id
-}
-
-# Get entity ID by name
-get_entity_id_by_name(entity_name) := entity_id if {
-	some i
-	entity := data.entities[i]
-	entity.name == entity_name
-	entity_id := entity.id
-}
-
-# Evaluate resource conditions against object attributes
-evaluate_resource_conditions(resource, object) if {
-	# Parse the condition from the resource
-	condition := json.unmarshal(resource.condition)
-	
-	# Evaluate the condition against the object
-	evaluate_condition(condition, object)
-}
-
-# Evaluate a condition against an object
 evaluate_condition(condition, object) if {
-	# Handle top-level OR logic
 	condition.logic == "or"
-	some i
-	rule := condition.rules[i]
+	some rule in condition.rules
 	evaluate_condition_rule(rule, object)
 }
 
 evaluate_condition(condition, object) if {
-	# Handle top-level AND logic
 	condition.logic == "and"
 	every rule in condition.rules {
 		evaluate_condition_rule(rule, object)
@@ -136,21 +79,17 @@ evaluate_condition(condition, object) if {
 }
 
 evaluate_condition(condition, object) if {
-	# Base case: single rule
+	not condition.logic
 	evaluate_condition_rule(condition, object)
 }
 
-# Evaluate a condition rule (handles nested logic)
 evaluate_condition_rule(rule, object) if {
-	# Handle nested OR logic
 	rule.logic == "or"
-	some i
-	nested_rule := rule.rules[i]
+	some nested_rule in rule.rules
 	evaluate_single_field_condition(nested_rule, object)
 }
 
 evaluate_condition_rule(rule, object) if {
-	# Handle nested AND logic
 	rule.logic == "and"
 	every nested_rule in rule.rules {
 		evaluate_single_field_condition(nested_rule, object)
@@ -158,126 +97,85 @@ evaluate_condition_rule(rule, object) if {
 }
 
 evaluate_condition_rule(rule, object) if {
-	# Base case: single field condition
+	not rule.logic
 	evaluate_single_field_condition(rule, object)
 }
 
-# Evaluate a single field condition (non-recursive)
 evaluate_single_field_condition(condition, object) if {
-	condition.field
-	condition.value
-	condition.operator
-	
-	# Get the attribute value from the object
-	attribute_value := get_object_attribute_value(object, condition.field)
-	
-	# Apply the operator
-	evaluate_operator(condition.operator, attribute_value, condition.value)
+	attribute_name := attribute_names_by_id[condition.field]
+	evaluate_operator(condition.operator, object[attribute_name], condition.value)
 }
 
-# Get attribute value from object by field ID
-get_object_attribute_value(object, field_id) := value if {
-	# Map field ID to attribute name
-	attribute_name := get_attribute_name_by_id(field_id)
-	
-	# Get value from object
-	value := object[attribute_name]
+# ── Operators ────────────────────────────────────────────────────────────────
+
+evaluate_operator("Equals", v, expected) if { v == expected }
+evaluate_operator("NotEquals", v, expected) if { v != expected }
+evaluate_operator("Contains", v, expected) if { contains(v, expected) }
+evaluate_operator("NotContains", v, expected) if { not contains(v, expected) }
+evaluate_operator("StartsWith", v, expected) if { startswith(v, expected) }
+evaluate_operator("EndsWith", v, expected) if { endswith(v, expected) }
+evaluate_operator("GreaterThan", v, expected) if { v > expected }
+evaluate_operator("LessThan", v, expected) if { v < expected }
+evaluate_operator("GreaterThanOrEqual", v, expected) if { v >= expected }
+evaluate_operator("LessThanOrEqual", v, expected) if { v <= expected }
+
+# ── Debug helpers ─────────────────────────────────────────────────────────────
+
+debug_user_roles := get_user_direct_roles(input.subject.id)
+
+debug_user_groups := get_user_groups(input.subject.id)
+
+debug_allowed_resources := {resource.id |
+	some role_id in get_user_all_roles(input.subject.id)
+	some role_policy in data.role_policies
+	role_policy.role_id == role_id
+	policy := policies_by_id[role_policy.policy_id]
+	input.action in json.unmarshal(policy.actions)
+	resource := resources_by_id[policy.resource_id]
+	resource.entity_id == entities_by_name[input.entity].id
 }
 
-# Get attribute name by entity_attribute_id
-get_attribute_name_by_id(entity_attribute_id) := attribute_name if {
-	some i
-	entity_attribute := data.entity_attributes[i]
-	entity_attribute.id == entity_attribute_id
-	
-	some j
-	attribute := data.attributes[j]
-	attribute.id == entity_attribute.attribute_id
-	attribute_name := attribute.name
-}
-
-# Evaluate operators
-evaluate_operator("Equals", actual_value, expected_value) if {
-	actual_value == expected_value
-}
-
-evaluate_operator("NotEquals", actual_value, expected_value) if {
-	actual_value != expected_value
-}
-
-evaluate_operator("Contains", actual_value, expected_value) if {
-	contains(actual_value, expected_value)
-}
-
-evaluate_operator("NotContains", actual_value, expected_value) if {
-	not contains(actual_value, expected_value)
-}
-
-evaluate_operator("StartsWith", actual_value, expected_value) if {
-	startswith(actual_value, expected_value)
-}
-
-evaluate_operator("EndsWith", actual_value, expected_value) if {
-	endswith(actual_value, expected_value)
-}
-
-evaluate_operator("GreaterThan", actual_value, expected_value) if {
-	actual_value > expected_value
-}
-
-evaluate_operator("LessThan", actual_value, expected_value) if {
-	actual_value < expected_value
-}
-
-evaluate_operator("GreaterThanOrEqual", actual_value, expected_value) if {
-	actual_value >= expected_value
-}
-
-evaluate_operator("LessThanOrEqual", actual_value, expected_value) if {
-	actual_value <= expected_value
-}
-
-
-# Debug helpers
-debug_user_roles := get_user_direct_roles(input.subject.id) if {
-	input.subject.id
-}
-
-debug_user_groups := get_user_groups(input.subject.id) if {
-	input.subject.id
-}
-# Debug function to list all resource IDs for which user has action allowed
-debug_allowed_resources := resource_ids if {
-    # Get all roles for the user (direct roles + group roles)
-    user_roles := get_user_all_roles(input.subject.id)
-    
-    # Get all resource IDs that any of these roles can access
-    resource_ids := [resource.id |
-        some i
-        role_id := user_roles[i]
-        
-        # Get all policies for this role
-        some j
-        role_policy := data.role_policies[j]
-        role_policy.role_id == role_id
-        
-        # Get the policy details
-        policy := get_policy_by_id(role_policy.policy_id)
-        
-        # Check if policy allows the requested action
-        actions := json.unmarshal(policy.actions)
-        input.action in actions
-        
-        # Get the resource for this policy
-        resource := get_resource_by_id(policy.resource_id)
-        
-        # Check if resource applies to the requested entity
-        resource.entity_id == get_entity_id_by_name(input.entity)
-    ]
-}
-
-user_role_names := [role.name |
-	some i
-	role := data.roles[i]
+user_role_names := {role.name |
+	some role in data.roles
 	role.id in get_user_all_roles(input.subject.id)
-]
+}
+
+# Debug function to check resource condition evaluation
+# NOTE: resource_id is hardcoded — update as needed
+debug_resource_condition := result if {
+	resource_id := "6e8edfdc-0a4b-44ed-b964-f507ec10b9a6"
+	resource := resources_by_id[resource_id]
+	condition := json.unmarshal(resource.condition)
+	result := {
+		"resource_id": resource_id,
+		"condition": condition,
+		"input_object": input.object,
+		"evaluation_result": evaluate_condition(condition, input.object),
+	}
+}
+
+# Simple debug function to check resource parsing
+# NOTE: resource_id is hardcoded — update as needed
+debug_resource_parse := result if {
+	resource_id := "6e8edfdc-0a4b-44ed-b964-f507ec10b9a6"
+	resource := resources_by_id[resource_id]
+	result := {
+		"resource_found": true,
+		"resource_id": resource.id,
+		"condition_string": resource.condition,
+		"parsed_condition": json.unmarshal(resource.condition),
+	}
+}
+
+# Debug function to check attribute mapping and field value
+# NOTE: field_id is hardcoded — update as needed
+debug_attribute_mapping := result if {
+	field_id := "9a76e7ed-1699-4710-b515-15794d84cfdf"
+	attribute_name := attribute_names_by_id[field_id]
+	result := {
+		"field_id": field_id,
+		"attribute_name": attribute_name,
+		"attribute_value": input.object[attribute_name],
+		"expected_value": ["3ba749b8-863b-4771-9f51-67ddb26fd909"],
+	}
+}
