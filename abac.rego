@@ -20,6 +20,16 @@ entities_by_name[name] := entity if {
 	name := entity.name
 }
 
+users_by_username[username] := user if {
+	some user in data.users
+	username := user.username
+}
+
+users_by_id[id] := user if {
+	some user in data.users
+	id := user.id
+}
+
 attribute_names_by_id[entity_attribute_id] := attribute.name if {
 	some entity_attribute in data.entity_attributes
 	entity_attribute_id := entity_attribute.id
@@ -110,6 +120,30 @@ evaluate_single_field_condition(condition, object) if {
 evaluate_single_field_condition(condition, object) if {
 	condition.operator == "Own"
 	attribute_name := attribute_names_by_id[condition.field]
+	attribute_name == "created_by"
+	object[attribute_name] == input.subject.id
+}
+
+evaluate_single_field_condition(condition, object) if {
+	condition.operator == "Own"
+	attribute_name := attribute_names_by_id[condition.field]
+	attribute_name == "created_by"
+	subject_user := users_by_id[input.subject.id]
+	object[attribute_name] == subject_user.email
+}
+
+evaluate_single_field_condition(condition, object) if {
+	condition.operator == "Own"
+	attribute_name := attribute_names_by_id[condition.field]
+	attribute_name == "created_by"
+	owner := users_by_username[object[attribute_name]]
+	owner.id == input.subject.id
+}
+
+evaluate_single_field_condition(condition, object) if {
+	condition.operator == "Own"
+	attribute_name := attribute_names_by_id[condition.field]
+	attribute_name != "created_by"
 	object[attribute_name] == input.subject.id
 }
 
