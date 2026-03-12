@@ -20,9 +20,10 @@ entities_by_name[name] := entity if {
 	name := entity.name
 }
 
-users_by_username[username] := user if {
+users_by_username[username] := users if {
 	some user in data.users
 	username := user.username
+	users := {u | some u in data.users; u.username == username}
 }
 
 users_by_id[id] := user if {
@@ -136,7 +137,7 @@ evaluate_single_field_condition(condition, object) if {
 	condition.operator == "Own"
 	attribute_name := attribute_names_by_id[condition.field]
 	attribute_name == "created_by"
-	owner := users_by_username[object[attribute_name]]
+	some owner in users_by_username[object[attribute_name]]
 	owner.id == input.subject.id
 }
 
