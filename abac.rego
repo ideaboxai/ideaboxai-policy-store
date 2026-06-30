@@ -4,54 +4,61 @@ import rego.v1
 
 default allow = false
 
+# All policy data is namespaced per-tenant under data.tenants.<tenant>.*. The tenant
+# is supplied on every query as input.tenant; if it is missing this is undefined and
+# every rule below fails, so allow stays false. The fixed `tenants` prefix is required:
+# a fully dynamic `data[input.tenant]` could resolve to the policy package itself
+# (data.authz), which OPA rejects as a recursive rule reference.
+tenant_data := data.tenants[input.tenant]
+
 
 policies_by_id[id] := policy if {
-	some policy in data.policies
+	some policy in tenant_data.policies
 	id := policy.id
 }
 
 resources_by_id[id] := resource if {
-	some resource in data.resources
+	some resource in tenant_data.resources
 	id := resource.id
 }
 
 entities_by_name[name] := entity if {
-	some entity in data.entities
+	some entity in tenant_data.entities
 	name := entity.name
 }
 
 users_by_username[username] := users if {
-	some user in data.users
+	some user in tenant_data.users
 	username := user.username
-	users := {u | some u in data.users; u.username == username}
+	users := {u | some u in tenant_data.users; u.username == username}
 }
 
 users_by_id[id] := user if {
-	some user in data.users
+	some user in tenant_data.users
 	id := user.id
 }
 
 attribute_names_by_id[entity_attribute_id] := attribute.name if {
-	some entity_attribute in data.entity_attributes
+	some entity_attribute in tenant_data.entity_attributes
 	entity_attribute_id := entity_attribute.id
-	some attribute in data.attributes
+	some attribute in tenant_data.attributes
 	attribute.id == entity_attribute.attribute_id
 }
 
 # ── Role resolution ──────────────────────────────────────────────────────────
 
 get_user_direct_roles(user_id) := {user_role.role_id |
-	some user_role in data.user_roles
+	some user_role in tenant_data.user_roles
 	user_role.user_id == user_id
 }
 
 get_user_groups(user_id) := {user_group.group_id |
-	some user_group in data.user_groups
+	some user_group in tenant_data.user_groups
 	user_group.user_id == user_id
 }
 
 get_group_roles(group_ids) := {group_role.role_id |
-	some group_role in data.role_groups
+	some group_role in tenant_data.role_groups
 	group_role.group_id in group_ids
 }
 
@@ -65,7 +72,7 @@ allow if {
 }
 
 role_has_policy(role_id, action, entity) if {
-	some role_policy in data.role_policies
+	some role_policy in tenant_data.role_policies
 	role_policy.role_id == role_id
 	policy := policies_by_id[role_policy.policy_id]
 	action in json.unmarshal(policy.actions)
@@ -169,7 +176,7 @@ debug_user_groups := get_user_groups(input.subject.id)
 
 debug_allowed_resources := {resource.id |
 	some role_id in get_user_all_roles(input.subject.id)
-	some role_policy in data.role_policies
+	some role_policy in tenant_data.role_policies
 	role_policy.role_id == role_id
 	policy := policies_by_id[role_policy.policy_id]
 	input.action in json.unmarshal(policy.actions)
@@ -178,7 +185,7 @@ debug_allowed_resources := {resource.id |
 }
 
 user_role_names := {role.name |
-	some role in data.roles
+	some role in tenant_data.roles
 	role.id in get_user_all_roles(input.subject.id)
 }
 
